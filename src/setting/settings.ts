@@ -152,6 +152,10 @@ export class ObsidianGitSettingsTab extends PluginSettingTab {
         target[field] = value;
         await this.plugin.saveSettings();
 
+        if (storedKey === "importShellEnvironment") {
+            await this.plugin.reloadGitManager();
+        }
+
         const automaticTypes = AUTOMATIC_RELOADS[storedKey];
         if (automaticTypes) {
             this.plugin.automaticsManager.reload(...automaticTypes);
@@ -805,7 +809,7 @@ export class ObsidianGitSettingsTab extends PluginSettingTab {
                             setting.addText((text) =>
                                 text
                                     .setPlaceholder("http://127.0.0.1:7890")
-                                    .setValue(this.settings.proxyUrl)
+                                    .setValue(this.settings.proxyUrl ?? "")
                                     .onChange(async (value) => {
                                         this.settings.proxyUrl = value.trim();
                                         await this.plugin.saveSettings();
@@ -822,6 +826,14 @@ export class ObsidianGitSettingsTab extends PluginSettingTab {
                                     })
                             );
                         },
+                    },
+                    {
+                        ...this.toggle(
+                            "Import shell environment",
+                            "importShellEnvironment",
+                            "Use your shell's exported variables to find installed tools and SSH agents. Bash, Zsh, and Fish on macOS and Linux."
+                        ),
+                        visible: () => desktop() && !Platform.isWin,
                     },
                     {
                         name: "Additional environment variables",
@@ -866,7 +878,7 @@ export class ObsidianGitSettingsTab extends PluginSettingTab {
                     },
                     {
                         name: "Reload with new environment variables",
-                        desc: "Removing previous variables requires an Obsidian restart.",
+                        desc: "Refresh the shell environment and apply the configured variables to Git.",
                         visible: desktop,
                         render: (setting) => {
                             setting.addButton((button) =>

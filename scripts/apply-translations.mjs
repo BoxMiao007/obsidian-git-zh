@@ -60,6 +60,9 @@ const TRANSLATIONS = {
     '"Submodule recurse checkout/switch"': '"子模块递归检出/切换"',
     '"HTTP/HTTPS Proxy URL"': '"HTTP/HTTPS 代理 URL"',
     '"Git inactivity timeout (seconds)"': '"Git 无输出超时（秒）"',
+    '"Import shell environment"': '"导入 Shell 环境"',
+    '"Use your shell\'s exported variables to find installed tools and SSH agents. Bash, Zsh, and Fish on macOS and Linux."':
+        '"使用 Shell 导出的变量查找已安装的工具和 SSH agent。支持 macOS 和 Linux 上的 Bash、Zsh 与 Fish。"',
     '"Abort Git commands after this many seconds without output. Progress output resets the timer. Set to 0 to disable. Restart Obsidian to apply."':
         '"Git 命令在指定时间内没有输出时将被中止。每次输出进度都会重新计时。设为 0 可禁用；重启 Obsidian 后生效。"',
     '"Custom Git binary path"': '"自定义 Git 二进制路径"',
@@ -554,6 +557,31 @@ const TRANSLATIONS = {
     '"Debugging and logging"': '"调试和日志"',
     '"Support continued development of the plugin."':
         '"支持插件的持续开发。"',
+    '"Rebase in progress"': '"变基进行中"',
+    '"Rebase in progress. Select for help continuing or aborting in a terminal."':
+        '"变基进行中。点击查看如何在终端继续或中止变基。"',
+    '"Rebase in progress — select for help continuing or aborting in a terminal"':
+        '"变基进行中——点击查看如何在终端继续或中止变基"',
+    '"Rebase in progress. Resolve conflicts and continue or abort the rebase in a terminal."':
+        '"变基进行中。请在终端解决冲突后继续或中止变基。"',
+    '"Merge in progress. Select for help resolving and finishing the merge."':
+        '"合并进行中。点击查看如何解决并完成合并。"',
+    '"Merge in progress. Select the merge icon for help resolving and finishing it."':
+        '"合并进行中。点击合并图标查看如何解决并完成合并。"',
+    '"Git is replaying commits on top of another version. Automatic commits wait until the rebase is finished or aborted. The plugin can help resolve and stage conflicts, but cannot continue or abort a rebase."':
+        '"Git 正在将提交重放到另一个版本之上。变基完成或中止前，自动提交会暂停。插件可以帮助解决并暂存冲突，但无法继续或中止变基。"',
+    '"Continue the rebase"': '"继续变基"',
+    '"Resolve each conflicted file and select the plus icon to stage it. Then open a terminal in the repository and run:"':
+        '"解决每个冲突文件并点击加号图标暂存，然后在仓库中打开终端并运行："',
+    '"Repeat if Git stops at another conflict. Use rebase --continue rather than a normal commit to finish the rebase."':
+        '"如果 Git 在其他冲突处暂停，请重复上述步骤。完成变基时请使用 rebase --continue，而不是普通提交。"',
+    '"Abort the rebase"': '"中止变基"',
+    '"To cancel the rebase and return to the original branch state, run in the same terminal:"':
+        '"要取消变基并返回原分支状态，请在同一终端中运行："',
+    '"Refresh Source Control after continuing or aborting to update the repository status."':
+        '"继续或中止后请刷新源代码管理视图，以更新仓库状态。"',
+    '"Got it"': '"知道了"',
+    '"Shell environment import timed out after ': '"Shell 环境导入超时，已等待 ',
     // 通知消息（上游新增/变更）
     '"Upstream branch will be created on first push. Skipping pull."':
         '"首次推送时将创建上游分支。跳过拉取。"',

@@ -29,6 +29,8 @@ export interface ObsidianGitSettings {
     autoPullOnBoot: boolean;
     /** Seconds without Git output before a desktop Git command is aborted. 0 disables the timeout. */
     gitTimeout: number;
+    /** Import the desktop shell's exported environment before running Git. */
+    importShellEnvironment: boolean;
     /** How repository-relative globs select files for automatic staging. */
     autoCommitGlobMode: AutoCommitGlobMode;
     /** Repository-relative Git globs, one per line. Manual commits are unaffected. */
@@ -375,7 +377,8 @@ export type CommitResult =
       }
     | {
           status: "skipped";
-          reason: "merge-in-progress" | "files-too-large";
+          reason:
+              "merge-in-progress" | "rebase-in-progress" | "files-too-large";
       }
     | NotReadyResult;
 
@@ -397,6 +400,7 @@ export type CommitAndSyncResult =
 export interface PluginState {
     offlineMode: boolean;
     mergeInProgress: boolean;
+    rebaseInProgress: boolean;
     operation: GitOperation;
 }
 
@@ -545,6 +549,15 @@ export class GitConflictError extends Error {
     ) {
         super("Git operation stopped because of merge conflicts");
         this.name = "GitConflictError";
+    }
+}
+
+export class GitUnrelatedHistoriesError extends Error {
+    constructor(public readonly cause: unknown) {
+        super(
+            "Cannot pull because local and remote histories are unrelated. The remote may have been force-pushed after rewriting its history. Back up your local changes, then clone the remote repository into a new vault."
+        );
+        this.name = "GitUnrelatedHistoriesError";
     }
 }
 

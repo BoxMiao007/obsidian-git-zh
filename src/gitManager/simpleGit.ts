@@ -30,77 +30,122 @@ import type {
     PushResult,
     Status,
 } from "../types";
-import { GitConflictError, GitOperation, NoNetworkError } from "../types";
+import {
+    GitConflictError,
+    GitOperation,
+    GitUnrelatedHistoriesError,
+    NoNetworkError,
+} from "../types";
 import { impossibleBranch, spawnAsync, splitRemoteBranch } from "../utils";
 import { AskpassServer } from "./askpassServer";
 import { GitManager } from "./gitManager";
+import { buildGitEnvironment } from "./gitEnvironment";
+import { resolveShellEnvironment } from "./shellEnvironment";
 
 export class SimpleGit extends GitManager {
-    git!: simple.SimpleGit;
+    private gitClient: simple.SimpleGit | undefined;
+    get git(): simple.SimpleGit {
+        if (!this.gitClient) {
+            throw new Error(
+                "Git is unavailable. Check the Git executable and environment settings, then reload Git."
+            );
+        }
+        return this.gitClient;
+    }
+    set git(client: simple.SimpleGit) {
+        this.gitClient = client;
+    }
     absoluteRepoPath!: string;
     private askpassServer: AskpassServer | undefined;
     private unloaded = false;
+    private gitEnvironment: NodeJS.ProcessEnv = { ...process.env };
+    private shellEnvironment: Promise<NodeJS.ProcessEnv> | undefined;
+    private shellEnvironmentAbort: AbortController | undefined;
+    private initialization = 0;
     useDefaultWindowsGitPath: boolean = false;
     constructor(plugin: ObsidianGit) {
         super(plugin);
     }
 
-    async setGitInstance(ignoreError = false): Promise<void> {
+    async setGitInstance(
+        ignoreError = false,
+        refreshShellEnvironment = false
+    ): Promise<void> {
         if (this.unloaded) return;
+        const initialization = ++this.initialization;
+        this.invalidateGitClient();
+        try {
+            await this.configureGitInstance(
+                initialization,
+                ignoreError,
+                refreshShellEnvironment
+            );
+        } catch (error) {
+            if (initialization === this.initialization) {
+                this.invalidateGitClient();
+            }
+            throw error;
+        }
+    }
+
+    private invalidateGitClient(): void {
+        this.gitClient = undefined;
         this.askpassServer?.stop();
         this.askpassServer = undefined;
-        const gitInstalled = await this.isGitInstalled();
-        if (this.unloaded) return;
-        if (gitInstalled) {
-            const adapter = this.app.vault.adapter as FileSystemAdapter;
-            const vaultBasePath = adapter.getBasePath();
-            let basePath = vaultBasePath;
-            if (this.plugin.settings.basePath) {
-                const customBasePath = path.join(
-                    vaultBasePath,
-                    this.plugin.settings.basePath
-                );
-                if (
-                    await this.plugin.fileSystem.exists(
-                        this.plugin.settings.basePath
-                    )
-                ) {
-                    basePath = customBasePath;
-                } else if (!ignoreError) {
-                    new Notice("ObsidianGit: Base path does not exist");
-                }
-            }
-            this.absoluteRepoPath = basePath;
+    }
 
-            const pathPaths = this.plugin.localStorage.getPATHPaths();
-            const envVars = this.plugin.localStorage.getEnvVars();
-            const gitDir = this.plugin.settings.gitDir;
-            const envs = { ...process.env };
-            if (pathPaths.length > 0) {
-                const joinedPath =
-                    pathPaths.join(path.delimiter) +
-                    path.delimiter +
-                    envs["PATH"];
-                envs["PATH"] = joinedPath;
+    private async configureGitInstance(
+        initialization: number,
+        ignoreError: boolean,
+        refreshShellEnvironment: boolean
+    ): Promise<void> {
+        const isCurrent = () =>
+            !this.unloaded && initialization === this.initialization;
+        if (refreshShellEnvironment) {
+            this.shellEnvironmentAbort?.abort();
+            this.shellEnvironment = undefined;
+        }
+        const adapter = this.app.vault.adapter as FileSystemAdapter;
+        const vaultBasePath = adapter.getBasePath();
+        let basePath = vaultBasePath;
+        if (this.plugin.settings.basePath) {
+            const customBasePath = path.join(
+                vaultBasePath,
+                this.plugin.settings.basePath
+            );
+            if (
+                await this.plugin.fileSystem.exists(
+                    this.plugin.settings.basePath
+                )
+            ) {
+                basePath = customBasePath;
+            } else if (!ignoreError) {
+                new Notice("ObsidianGit: Base path does not exist");
             }
-            if (gitDir) {
-                envs["GIT_DIR"] = gitDir;
-                envs["GIT_WORK_TREE"] = basePath;
-            }
-            // fork: 代理支持。将用户配置的代理注入环境变量，供原生 git 网络操作使用。
-            // 使用 ?? "" 兼容缺少该字段的旧设置/测试替身，避免读取 undefined 崩溃。
-            const proxyUrl = (this.plugin.settings.proxyUrl ?? "").trim();
-            if (proxyUrl) {
-                envs["HTTP_PROXY"] = proxyUrl;
-                envs["HTTPS_PROXY"] = proxyUrl;
-                envs["http_proxy"] = proxyUrl;
-                envs["https_proxy"] = proxyUrl;
-            }
-            for (const envVar of envVars) {
-                const [key, value] = envVar.split("=");
-                if (key === undefined) continue;
-                envs[key] = value;
-            }
+        }
+        if (!isCurrent()) return;
+        const inherited = await this.getShellEnvironment(vaultBasePath);
+        if (!isCurrent()) return;
+        const envs = buildGitEnvironment({
+            inherited,
+            additionalPaths: this.plugin.localStorage.getPATHPaths(),
+            variables: this.plugin.localStorage.getEnvVars(),
+            gitDir: this.plugin.settings.gitDir,
+            workTree: basePath,
+        });
+        // fork: 将用户配置的代理注入原生 Git 网络操作的环境变量。
+        const proxyUrl = (this.plugin.settings.proxyUrl ?? "").trim();
+        if (proxyUrl) {
+            envs["HTTP_PROXY"] = proxyUrl;
+            envs["HTTPS_PROXY"] = proxyUrl;
+            envs["http_proxy"] = proxyUrl;
+            envs["https_proxy"] = proxyUrl;
+        }
+        this.gitEnvironment = envs;
+        const gitInstalled = await this.isGitInstalled();
+        if (!isCurrent()) return;
+        if (gitInstalled) {
+            this.absoluteRepoPath = basePath;
 
             const timeoutSeconds = this.plugin.settings.gitTimeout;
             this.git = simpleGit({
@@ -182,7 +227,7 @@ export class SimpleGit extends GitManager {
                 this.absoluteRepoPath = absoluteRoot;
                 await this.git.cwd(absoluteRoot);
             }
-            if (this.unloaded) return;
+            if (!isCurrent()) return;
 
             const absolutePluginConfigPath = path.join(
                 vaultBasePath,
@@ -201,7 +246,7 @@ export class SimpleGit extends GitManager {
             );
             await fsPromises.rm(legacyInput, { force: true });
             await fsPromises.rm(`${legacyInput}.response`, { force: true });
-            if (this.unloaded) return;
+            if (!isCurrent()) return;
 
             if (envs["SSH_ASKPASS"] == undefined) {
                 if (!(await this.startAskpass(askPassPath, envs))) return;
@@ -214,12 +259,49 @@ export class SimpleGit extends GitManager {
                 // is forced, including on Windows.
                 envs["SSH_ASKPASS_REQUIRE"] = "force";
             }
-            if (this.unloaded) return;
+            if (!isCurrent()) return;
 
             envs["OBSIDIAN_GIT"] = "1";
 
             this.git = this.git.env(envs);
+        } else {
+            throw new Error(
+                `Cannot run Git executable '${this.plugin.localStorage.getGitPath() || "git"}' with the configured environment. Check Git's Advanced settings and reload.`
+            );
         }
+    }
+
+    private getShellEnvironment(cwd: string): Promise<NodeJS.ProcessEnv> {
+        const inherited = { ...process.env };
+        if (
+            !["darwin", "linux"].includes(process.platform) ||
+            !this.plugin.settings.importShellEnvironment
+        ) {
+            return Promise.resolve(inherited);
+        }
+        if (!this.shellEnvironment) {
+            const controller = new AbortController();
+            this.shellEnvironmentAbort = controller;
+            this.shellEnvironment = resolveShellEnvironment({
+                inherited,
+                cwd,
+                signal: controller.signal,
+            }).catch((error: unknown) => {
+                if (!controller.signal.aborted) {
+                    const message =
+                        error instanceof Error
+                            ? error.message
+                            : "Unknown shell error";
+                    this.plugin.displayError(
+                        new Error(
+                            `${message}. Using Obsidian's inherited environment for Git. You can disable Import shell environment in Git's Advanced settings.`
+                        )
+                    );
+                }
+                return inherited;
+            });
+        }
+        return this.shellEnvironment;
     }
 
     private toGitProgress(
@@ -403,8 +485,9 @@ export class SimpleGit extends GitManager {
 
     unload(): void {
         this.unloaded = true;
-        this.askpassServer?.stop();
-        this.askpassServer = undefined;
+        this.invalidateGitClient();
+        this.shellEnvironmentAbort?.abort();
+        this.shellEnvironment = undefined;
     }
 
     async status(opts?: { path?: string }): Promise<Status> {
@@ -521,13 +604,31 @@ export class SimpleGit extends GitManager {
     }
 
     async isMergeInProgress(): Promise<boolean> {
-        const mergeHead = await this.git.revparse(["--git-path", "MERGE_HEAD"]);
-        const mergeHeadPath = path.resolve(
+        return this.gitPathExists("MERGE_HEAD");
+    }
+
+    async isRebaseInProgress(): Promise<boolean> {
+        // Git keeps the state of an unfinished rebase in one of these
+        // directories, depending on the rebase backend. `git am` uses
+        // rebase-apply as well.
+        return (
+            (await this.gitPathExists("rebase-merge")) ||
+            (await this.gitPathExists("rebase-apply"))
+        );
+    }
+
+    /**
+     * Checks for a file or directory inside the Git directory. Git resolves
+     * the location, so worktrees, submodules and a custom Git directory work.
+     */
+    private async gitPathExists(gitPath: string): Promise<boolean> {
+        const resolved = await this.git.revparse(["--git-path", gitPath]);
+        const absolutePath = path.resolve(
             this.absoluteRepoPath,
-            mergeHead.trim()
+            resolved.trim()
         );
         try {
-            await fsPromises.access(mergeHeadPath);
+            await fsPromises.access(absolutePath);
             return true;
         } catch (error) {
             if (
@@ -880,10 +981,6 @@ export class SimpleGit extends GitManager {
                 if (!branchInfo.current) {
                     throw new Error("No current branch found. Cannot pull.");
                 }
-                const localCommit = await this.git.revparse([
-                    branchInfo.current,
-                ]);
-
                 if (!branchInfo.tracking) {
                     this.plugin.log(
                         this.plugin.settings.updateSubmodules
@@ -898,8 +995,14 @@ export class SimpleGit extends GitManager {
                 const upstreamCommit = await this.git.revparse([
                     branchInfo.tracking,
                 ]);
+                const localCommit = await this.git.revparse([
+                    branchInfo.current,
+                ]);
 
                 if (localCommit !== upstreamCommit) {
+                    if (await this.canSkipRebase(localCommit, upstreamCommit)) {
+                        return { status: "up-to-date" };
+                    }
                     if (
                         this.plugin.settings.syncMethod === "merge" ||
                         this.plugin.settings.syncMethod === "rebase"
@@ -934,6 +1037,14 @@ export class SimpleGit extends GitManager {
                                 }
                             }
                         } catch (error) {
+                            if (
+                                error instanceof GitError &&
+                                error.message.includes(
+                                    "refusing to merge unrelated histories"
+                                )
+                            ) {
+                                throw new GitUnrelatedHistoriesError(error);
+                            }
                             await this.throwConflictError(error);
                         }
                     } else if (this.plugin.settings.syncMethod === "reset") {
@@ -1126,21 +1237,12 @@ export class SimpleGit extends GitManager {
             return;
         }
         const range = `${pushTarget.ref}..HEAD`;
-        const unpushed = parseInt(
-            (await this.git.raw(["rev-list", "--count", range])).trim(),
-            10
-        );
+        const unpushed = await this.countCommits(range);
         if (unpushed < 2) {
             return;
         }
         // Flattening a merge commit would lose its structure, so skip those.
-        const merges = parseInt(
-            (
-                await this.git.raw(["rev-list", "--merges", "--count", range])
-            ).trim(),
-            10
-        );
-        if (merges > 0) {
+        if ((await this.countCommits(range, 1, ["--merges"])) > 0) {
             return;
         }
         // Capture the current tip before rewriting so the squash commit can
@@ -1208,10 +1310,77 @@ export class SimpleGit extends GitManager {
         return currentCommit !== pushedCommit;
     }
 
+    private async canSkipRebase(
+        localCommit: string,
+        upstreamCommit: string
+    ): Promise<boolean> {
+        if (this.plugin.settings.syncMethod !== "rebase") {
+            return false;
+        }
+        if (
+            (await this.isRebaseInProgress()) ||
+            (await this.isMergeInProgress()) ||
+            (await this.gitPathExists("CHERRY_PICK_HEAD")) ||
+            (await this.gitPathExists("REVERT_HEAD")) ||
+            (await this.hasUnmergedIndex())
+        ) {
+            return false;
+        }
+        if (
+            (await this.countCommits(
+                `${localCommit}..${upstreamCommit}`,
+                1
+            )) !== 0
+        ) {
+            return false;
+        }
+        // Without --rebase-merges, rebase flattens local merge commits.
+        return (
+            (await this.countCommits(`${upstreamCommit}..${localCommit}`, 1, [
+                "--merges",
+            ])) === 0
+        );
+    }
+
+    /**
+     * Checks whether the Git index has any unmerged entries (e.g. unresolved
+     * merge or rebase conflicts) via `git ls-files -u -z`.
+     */
+    private async hasUnmergedIndex(): Promise<boolean> {
+        return (await this.git.raw(["ls-files", "-u", "-z"])).length > 0;
+    }
+
+    /**
+     * Counts commits in `range` via `git rev-list --count`, validating parsed output.
+     * Avoids `git merge-base --is-ancestor`, whose exit 1 has empty stderr and is
+     * indistinguishable from exit 0 in simple-git `raw()`.
+     */
+    private async countCommits(
+        range: string,
+        maxCount?: number,
+        extraArgs: string[] = []
+    ): Promise<number> {
+        const args = ["rev-list", "--count", ...extraArgs];
+        if (maxCount !== undefined) {
+            args.push(`--max-count=${maxCount}`);
+        }
+        args.push(range, "--");
+        const raw = (await this.git.raw(args)).trim();
+        const count = Number.parseInt(raw, 10);
+        if (
+            !Number.isSafeInteger(count) ||
+            count < 0 ||
+            String(count) !== raw
+        ) {
+            throw new Error(`Unexpected git rev-list count output: ${raw}`);
+        }
+        return count;
+    }
+
     async checkRequirements(): Promise<
         "valid" | "missing-repo" | "missing-git"
     > {
-        if (!(await this.isGitInstalled())) {
+        if (!this.gitClient || !(await this.isGitInstalled())) {
             return "missing-git";
         }
         if (!(await this.git.checkIsRepo())) {
@@ -1612,18 +1781,17 @@ export class SimpleGit extends GitManager {
             return undefined;
         }
 
-        // git -C <dir-of-file> rev-parse --show-toplevel
-        // returns the submodules repository root as an absolute path
-        let submoduleRoot = await this.git.raw(
+        // Resolve Git's relative root against our repository path, as in
+        // setGitInstance, so symlinks and WSL paths keep the same spelling.
+        const relativeRoot = await this.git.raw(
             [
                 "-C",
                 path.dirname(repositoryRelativeFile),
                 "rev-parse",
-                "--show-toplevel",
+                "--show-cdup",
             ],
             (err) => err && console.warn("get-submodule-of-file", err?.message)
         );
-        submoduleRoot = submoduleRoot.trim();
 
         // git -C <dir-of-file> rev-parse --show-superproject-working-tree
         // returns the parent git repository, if the file is in a submodule - otherwise empty.
@@ -1641,6 +1809,11 @@ export class SimpleGit extends GitManager {
             return undefined; // not in submodule
         }
 
+        const submoduleRoot = path.resolve(
+            this.absoluteRepoPath,
+            path.dirname(repositoryRelativeFile),
+            relativeRoot.trim()
+        );
         const absolutePath = path.join(
             this.absoluteRepoPath,
             repositoryRelativeFile
@@ -1671,24 +1844,38 @@ export class SimpleGit extends GitManager {
     private async isGitInstalled(): Promise<boolean> {
         // https://github.com/steveukx/git-js/issues/402
         const gitPath = this.plugin.localStorage.getGitPath();
-        const command = await spawnAsync(gitPath || "git", ["--version"], {});
+        const command = await spawnAsync(gitPath || "git", ["--version"], {
+            env: this.gitEnvironment,
+        });
 
-        if (command.error) {
+        if (command.error || command.code !== 0) {
             if (Platform.isWin && !gitPath) {
                 this.plugin.log(
                     `Git not found in PATH. Checking standard installation path(${DEFAULT_WIN_GIT_PATH}) of Git for Windows.`
                 );
-                const command = await spawnAsync(DEFAULT_WIN_GIT_PATH, [
-                    "--version",
-                ]);
-                if (command.error) {
-                    console.error(command.error);
+                const command = await spawnAsync(
+                    DEFAULT_WIN_GIT_PATH,
+                    ["--version"],
+                    { env: this.gitEnvironment }
+                );
+                if (command.error || command.code !== 0) {
+                    console.error(
+                        command.error ??
+                            new Error(
+                                `Git version check exited with code ${command.code}`
+                            )
+                    );
                     return false;
                 } else {
                     this.useDefaultWindowsGitPath = true;
                 }
             } else {
-                console.error(command.error);
+                console.error(
+                    command.error ??
+                        new Error(
+                            `Git version check exited with code ${command.code}`
+                        )
+                );
                 return false;
             }
         } else {
