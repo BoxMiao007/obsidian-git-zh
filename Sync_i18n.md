@@ -2,7 +2,7 @@
 
 > **适用对象**: AI Agent（Claude Code, Cursor, Copilot 等）
 > **执行目标**: 安全同步上游仓库 `denolehov/obsidian-git`，保留本项目全部特色功能
-> **最近同步**: 2026-11-19，上游 `master` 提交 `94a1193`（版本号仍为 2.43.0）。多行提交窗口支持 Enter 换行，桌面端用 Ctrl+Enter（macOS 用 ⌘+Enter）提交；新增桌面端 Git 无输出超时设置。
+> **最近同步**: 2026-12-28，上游 `master` 提交 `71599f0`（版本 2.45.0）。克隆流程重构为单个表单式 CloneModal，提交信息窗口显示待提交文件列表；相关新字符串已补充翻译。
 
 ---
 
@@ -481,3 +481,9 @@ _本手册基于 2026-05-15 实际同步操作和翻译崩溃修复经验编写�
 - **代理字段容错**：`this.plugin.settings.proxyUrl` 需用 `(… ?? "").trim()` 读取，兼容缺少该字段的旧设置与测试替身。
 - **本次冲突文件**：`AGENTS.md`、`README.md`、`manifest.json`、`package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`、`src/gitManager/simpleGit.ts`、`src/setting/settings.ts`。
 - **验证**：`pnpm run tsc`、`pnpm run lint`、`node esbuild.config.mjs production`（含翻译计数）、`node -c main.js`，并确认 `HTTP_PROXY` 注入与设置页各分区正常。
+
+## 附录 E：2.45.0（2026-12）同步要点
+
+- **克隆流程重构为表单式 CloneModal**（`src/ui/modals/cloneModal.ts`）：原来的多步 GeneralModal 问答（URL → 目录 → 是否含 config 目录 → 确认删除 → depth）合并为单个表单，旧克隆相关字符串（如 "Enter directory for clone…"、"Vault Root"）不再出现但保留无害。新增字符串已入 `TRANSLATIONS`；含 `configDir` 插值的两个模板用捕获组处理；`["","No","Yes"]` 下拉选项与 `?"Delete settings and clone":"Clone"` 提交按钮、`{text:"Cancel",type:"button"}` 取消按钮走 `TEMPLATE_TRANSLATIONS`。
+- **提交信息窗口显示待提交文件**（`src/ui/modals/customMessageModal.ts`）：构造函数新增 `paths`/`stagedOutsideVault`/`fromAuto` 参数，标题可为 "Automatic commit message"，正文新增 `Changes to commit (${count})` 与 `${n} staged file${...} outside the vault` 模板，均已用捕获组翻译。
+- **窗口验证**：本地测试中 `tests/ui/modals/cloneModal.test.ts`、`tests/ui/modals/customMessageModal.test.ts`、`tests/main.test.ts` 全部通过；全套 `vitest run` 在 Windows 下有 26 个与本次同步无关的环境性失败（CRLF、临时目录 EPERM、路径分隔符），与上游 CI（Linux/macOS）结果需区分看待。

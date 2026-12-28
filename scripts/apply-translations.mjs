@@ -663,6 +663,24 @@ const TRANSLATIONS = {
         '"如果您不在意纯空白的更改（例如列表嵌套／引用缩进变化），启用此项将提供更有意义的更改检测。"',
     "\"Supports 'rgb(r,g,b)', 'hsl(h,s,l)', hex (#) and named colors (e.g. 'black', 'purple'). Color preview: \"":
         '"支持 \'rgb(r,g,b)\'、\'hsl(h,s,l)\'、十六进制（#）和命名颜色（例如 \'black\'、\'purple\'）。颜色预览："',
+    // 2.45.0：克隆仓库合并窗口（CloneModal）
+    '"Clone repository"': '"克隆仓库"',
+    '"Remote URL"': '"远程 URL"',
+    '"Destination folder"': '"目标文件夹"',
+    '"e.g. Projects/Notes"': '"例如 Projects/Notes"',
+    '"Choose an empty or new folder inside the vault."':
+        '"请选择库内的一个空文件夹或新文件夹。"',
+    '"Clone into the vault root"': '"克隆到库根目录"',
+    '"Clone depth"': '"克隆深度"',
+    '"Leave blank for full history"': '"留空表示完整历史"',
+    '"Choose an answer"': '"请选择"',
+    '"Enter a vault-relative folder without \'..\'."':
+        '"请输入相对于库的文件夹路径，不能包含 \'..\'。"',
+    '"Clone depth must be a positive whole number."': '"克隆深度必须是正整数。"',
+    // 2.45.0：提交信息窗口显示待提交文件
+    '"Automatic commit message"': '"自动提交信息"',
+    '"Type your commit message or leave empty to cancel"':
+        '"输入提交信息，留空则取消"',
 };
 
 // 需要特殊处理的模板字符串（包含换行等）
@@ -982,6 +1000,43 @@ const TEMPLATE_TRANSLATIONS = [
         // 只保留秒数插值；英文复数后缀插值在中文中无意义，直接省略。
         search: /`Git command timed out after (\$\{[^}]+\}) second\$\{[^}]+\} without output\. Check for pending authentication, a locked SSH agent, or an unreachable remote\. Increase or disable the Git inactivity timeout in settings if needed\.`/g,
         replace: "`Git 命令连续 $1 秒无输出后超时。请检查是否有等待中的认证、被锁定的 SSH agent 或无法访问的远程仓库。如有需要，请在设置中调整 Git 无输出超时时间。`",
+    },
+    // ========== 2.45.0：克隆仓库合并窗口（CloneModal） ==========
+    {
+        // `Does the remote repository contain ${configDir} at its root?`
+        search: /`Does the remote repository contain (\$\{[^}]+\}) at its root\?`/g,
+        replace: "`远程仓库的根目录下是否包含 $1 文件夹？`",
+    },
+    {
+        // `Delete my local ${configDir} folder, including all settings and plugins, before cloning.`
+        search: /`Delete my local (\$\{[^}]+\}) folder, including all settings and plugins, before cloning\.`/g,
+        replace: "`在克隆前删除我本地的 $1 文件夹，包括所有设置和插件。`",
+    },
+    {
+        // 根目录安全确认下拉选项 ["", "No", "Yes"]；选项值由变量赋值，翻译文本不影响判断逻辑
+        search: /\["","No","Yes"\]/g,
+        replace: '["","否","是"]',
+    },
+    {
+        // 提交按钮：deleteConfig ? "Delete settings and clone" : "Clone"
+        search: /\?"Delete settings and clone":"Clone"/g,
+        replace: '?"删除设置并克隆":"克隆"',
+    },
+    {
+        // 取消按钮（带 type 属性，与上方多行提交窗口的按钮上下文不同）
+        search: /\{text:"Cancel",type:"button"\}/g,
+        replace: '{text:"取消",type:"button"}',
+    },
+    // ========== 2.45.0：提交信息窗口显示待提交文件 ==========
+    {
+        // `Changes to commit (${count})`
+        search: /`Changes to commit \((\$\{[^}]+\})\)`/g,
+        replace: "`待提交的更改（$1）`",
+    },
+    {
+        // `${n} staged file${...} outside the vault`；英文复数后缀插值在中文中无意义，直接省略
+        search: /`(\$\{[^}]+\}) staged file\$\{[^}]+\} outside the vault`/g,
+        replace: "`$1 个已暂存文件位于库外`",
     },
 ];
 
